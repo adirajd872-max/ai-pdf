@@ -1,0 +1,210 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TestStatus {
+  DRAFT
+  LIVE
+  CLOSED
+}
+
+enum TestMode {
+  EXAM
+  PRACTICE
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  AUTO_SUBMITTED
+}
+
+enum AnswerStatus {
+  NOT_VISITED
+  NOT_ANSWERED
+  ANSWERED
+  MARKED_FOR_REVIEW
+  ANSWERED_AND_MARKED
+}
+
+enum ViolationType {
+  TAB_SWITCH
+  WINDOW_BLUR
+  FULLSCREEN_EXIT
+  COPY_PASTE_ATTEMPT
+  RIGHT_CLICK_ATTEMPT
+  DEVTOOLS_SHORTCUT
+}
+
+model User {
+  id        String    @id @default(cuid())
+  email     String    @unique
+  name      String?
+  image     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  attempts  Attempt[]
+}
+
+model Admin {
+  id                     String       @id @default(cuid())
+  email                  String       @unique
+  name                   String
+  passwordHash           String
+  organizationName       String       @default("ExamForge Academy")
+  logoUrl                String?
+  defaultTabSwitchLimit  Int          @default(1)
+  defaultFullscreen      Boolean      @default(true)
+  defaultBlockCopyPaste  Boolean      @default(true)
+  defaultDisableRightClk Boolean      @default(true)
+  notificationEmail      String?
+  notifyOnSubmit         Boolean      @default(false)
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  tests                  Test[]
+  testSeries             TestSeries[]
+}
+
+model TestSeries {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  adminId     String
+  admin       Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  tests       Test[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Test {
+  id                   String      @id @default(cuid())
+  slug                 String      @unique
+  title                String
+  description          String?
+  conductedBy          String
+  subjects             String[]    @default(["General"])
+  durationMinutes      Int         @default(180)
+  totalMarks           Float       @default(0)
+  defaultPositiveMarks Float       @default(4)
+  defaultNegativeMarks Float       @default(1)
+  startTime            DateTime?
+  endTime              DateTime?
+  maxAttempts          Int         @default(1)
+  status               TestStatus  @default(DRAFT)
+  isActive             Boolean     @default(true)
+  mode                 TestMode    @default(EXAM)
+  instantResult        Boolean     @default(true)
+  allowAnswerReview    Boolean     @default(true)
+  showScoreOnBlock     Boolean     @default(true)
+  showLeaderboard      Boolean     @default(true)
+
+  // Proctoring & branding per test
+  tabSwitchLimit       Int         @default(1)
+  enforceFullscreen    Boolean     @default(true)
+  blockCopyPaste       Boolean     @default(true)
+  disableRightClick    Boolean     @default(true)
+  brandingName         String?
+  brandingLogoUrl      String?
+  notifyOnSubmit       Boolean     @default(false)
+  notificationEmail    String?
+
+  testSeriesId         String?
+  testSeries           TestSeries? @relation(fields: [testSeriesId], references: [id], onDelete: SetNull)
+  adminId              String
+  admin                Admin       @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  questions            Question[]
+  attempts             Attempt[]
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+}
+
+model Question {
+  id            String     @id @default(cuid())
+  testId        String
+  test          Test       @relation(fields: [testId], references: [id], onDelete: Cascade)
+  orderIndex    Int
+  subject       String     @default("General")
+  questionText  String
+  imageUrl      String?
+  optionA       String
+  optionB       String
+  optionC       String
+  optionD       String
+  correctOption String     // "A", "B", "C", "D" or comma-separated e.g. "A,C"
+  isMultiSelect Boolean    @default(false)
+  marks         Float      @default(4)
+  negativeMarks Float      @default(1)
+  difficulty    Difficulty @default(MEDIUM)
+  explanation   String?
+  answers       Answer[]
+
+  @@index([testId, orderIndex])
+}
+
+model Attempt {
+  id                  String         @id @default(cuid())
+  testId              String
+  test                Test           @relation(fields: [testId], references: [id], onDelete: Cascade)
+  userId              String?
+  user                User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  email               String
+  studentName         String
+  attemptNumber       Int            @default(1)
+  status              AttemptStatus  @default(IN_PROGRESS)
+  startedAt           DateTime       @default(now())
+  submittedAt         DateTime?
+  extraTimeMinutes    Int            @default(0)
+  score               Float          @default(0)
+  maxScore            Float          @default(0)
+  percentage          Float          @default(0)
+  percentile          Float          @default(0)
+  rank                Int?
+  timeTakenSeconds    Int            @default(0)
+  tabSwitchCount      Int            @default(0)
+  fullscreenExitCount Int            @default(0)
+  autoSubmitReason    String?
+
+  answers             Answer[]
+  violations          ViolationLog[]
+
+  @@unique([testId, email, attemptNumber])
+  @@index([testId, score])
+}
+
+model Answer {
+  id             String       @id @default(cuid())
+  attemptId      String
+  attempt        Attempt      @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId     String
+  question       Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOption String?
+  status         AnswerStatus @default(NOT_VISITED)
+  isCorrect      Boolean?
+  marksAwarded   Float        @default(0)
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([attemptId, questionId])
+}
+
+model ViolationLog {
+  id        String        @id @default(cuid())
+  attemptId String
+  attempt   Attempt       @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  type      ViolationType
+  details   String?
+  timestamp DateTime      @default(now())
+
+  @@index([attemptId])
+}
